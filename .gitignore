@@ -3,7 +3,5 @@ __pycache__/
 .venv/
 venv/
 .env
-outputs/*.keras
-outputs/*.json
-outputs/*.h5
-.streamlit/
+.streamlit/secrets.toml
+.DS_Store

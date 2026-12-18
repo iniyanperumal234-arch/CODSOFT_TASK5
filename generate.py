@@ -1,59 +1,98 @@
-"""Generate text using a trained character-level LSTM."""
+"""Generate text using the trained character-level PyTorch LSTM."""
 from pathlib import Path
 import argparse
 import json
-import numpy as np
-import tensorflow as tf
+import torch
+from torch import nn
 
 BASE = Path(__file__).resolve().parent
 OUTPUT_DIR = BASE / "outputs"
 
-def generate_text(seed, length, temperature, top_k=0):
-    model_path = OUTPUT_DIR / "text_generator.keras"
+class CharLSTM(nn.Module):
+    def __init__(self, vocab_size, embedding_dim, hidden_size, dropout=0.30):
+        super().__init__()
+        self.embedding = nn.Embedding(vocab_size, embedding_dim)
+        self.lstm = nn.LSTM(embedding_dim, hidden_size, batch_first=True)
+        self.dropout = nn.Dropout(dropout)
+        self.fc = nn.Linear(hidden_size, vocab_size)
+
+    def forward(self, x):
+        x = self.embedding(x)
+        x, _ = self.lstm(x)
+        return self.fc(self.dropout(x))
+
+def load_model():
+    model_path = OUTPUT_DIR / "text_generator.pt"
     vocab_path = OUTPUT_DIR / "vocabulary.json"
     if not model_path.exists() or not vocab_path.exists():
-        raise FileNotFoundError("Model not found. Run `python train.py` first.")
+        raise FileNotFoundError("Trained model files are missing. Run `python train.py` first.")
+    vocab = json.loads(vocab_path.read_text(encoding="utf-8"))
+    checkpoint = torch.load(model_path, map_location="cpu", weights_only=True)
+    model = CharLSTM(
+        checkpoint["vocab_size"],
+        checkpoint["embedding_dim"],
+        checkpoint["hidden_size"],
+        checkpoint.get("dropout", 0.30),
+    )
+    model.load_state_dict(checkpoint["state_dict"])
+    model.eval()
+    return model, vocab["characters"], int(vocab["sequence_length"])
 
-    vocabulary = json.loads(vocab_path.read_text(encoding="utf-8"))
-    chars = vocabulary["characters"]
-    sequence_length = int(vocabulary["sequence_length"])
-    char_to_id = {char: index for index, char in enumerate(chars)}
-    unknown = [char for char in seed.lower() if char not in char_to_id]
+def generate_text(seed, length=300, temperature=0.8, top_k=5):
+    if not isinstance(seed, str) or not seed.strip():
+        raise ValueError("Please enter a starting phrase.")
+    if not 1 <= int(length) <= 2000:
+        raise ValueError("Length must be between 1 and 2000 characters.")
+    if not 0.1 <= float(temperature) <= 2.0:
+        raise ValueError("Temperature must be between 0.1 and 2.0.")
+    if int(top_k) < 0:
+        raise ValueError("Top-k must be zero or a positive number.")
+
+    model, chars, seq_len = load_model()
+    char_to_id = {char: idx for idx, char in enumerate(chars)}
+    normalized_seed = seed.lower()
+    unknown = sorted(set(ch for ch in normalized_seed if ch not in char_to_id))
     if unknown:
-        raise ValueError("Seed contains characters not present in the training corpus: " + repr(unknown))
+        shown = ", ".join(repr(ch) for ch in unknown)
+        raise ValueError(
+            f"These characters are not in the model vocabulary: {shown}. "
+            "Use lowercase English letters, spaces, and punctuation supported by the training data."
+        )
 
-    model = tf.keras.models.load_model(model_path)
-    generated = list(seed.lower())
-    encoded = [char_to_id[char] for char in generated]
+    generated = list(normalized_seed)
+    encoded = [char_to_id[ch] for ch in generated]
+    with torch.no_grad():
+        for _ in range(int(length)):
+            context = encoded[-seq_len:]
+            if len(context) < seq_len:
+                context = [encoded[0]] * (seq_len - len(context)) + context
+            logits = model(torch.tensor([context], dtype=torch.long))[0, -1]
+            logits = logits / float(temperature)
 
-    for _ in range(length):
-        context = encoded[-sequence_length:]
-        if len(context) < sequence_length:
-            context = [encoded[0]] * (sequence_length - len(context)) + context
-        logits = model(np.array([context], dtype=np.int32), training=False)[0, -1]
-        logits = logits / max(temperature, 0.05)
-        if top_k and top_k < len(chars):
-            values, indices = tf.math.top_k(logits, k=top_k)
-            sampled = tf.random.categorical(tf.expand_dims(values, 0), 1)[0, 0]
-            next_id = int(indices[sampled])
-        else:
-            next_id = int(tf.random.categorical(tf.expand_dims(logits, 0), 1)[0, 0])
-        encoded.append(next_id)
-        generated.append(chars[next_id])
+            k = min(int(top_k), len(chars)) if top_k else 0
+            if k:
+                values, indices = torch.topk(logits, k)
+                probabilities = torch.softmax(values, dim=-1)
+                next_id = indices[torch.multinomial(probabilities, 1)].item()
+            else:
+                probabilities = torch.softmax(logits, dim=-1)
+                next_id = torch.multinomial(probabilities, 1).item()
+
+            encoded.append(next_id)
+            generated.append(chars[next_id])
     return "".join(generated)
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate text with the trained LSTM model.")
-    parser.add_argument("--seed", default="machine learning", help="Starting text")
-    parser.add_argument("--length", type=int, default=300, help="Number of new characters")
-    parser.add_argument("--temperature", type=float, default=0.8, help="Creativity (lower is safer)")
-    parser.add_argument("--top-k", type=int, default=0, help="Optional top-k sampling; 0 disables it")
+    parser = argparse.ArgumentParser(description="Generate text with a character-level LSTM.")
+    parser.add_argument("--seed", default="machine learning")
+    parser.add_argument("--length", type=int, default=300)
+    parser.add_argument("--temperature", type=float, default=0.8)
+    parser.add_argument("--top-k", type=int, default=5)
     args = parser.parse_args()
-    if args.length < 1 or args.length > 5000:
-        parser.error("--length must be between 1 and 5000")
-    if args.temperature <= 0:
-        parser.error("--temperature must be greater than 0")
-    print(generate_text(args.seed, args.length, args.temperature, args.top_k))
+    try:
+        print(generate_text(args.seed, args.length, args.temperature, args.top_k))
+    except (ValueError, FileNotFoundError) as error:
+        parser.error(str(error))
 
 if __name__ == "__main__":
     main()

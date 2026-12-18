@@ -1,21 +1,12 @@
-# Character-Level Text Generation using RNN/LSTM
+# Character-Level Text Generation using LSTM
 
-## 1. Project overview
-This project demonstrates character-level language generation using a Long Short-Term Memory (LSTM) neural network. The model learns character patterns from a text corpus and predicts one character at a time to continue a supplied seed.
+## Project overview
+This project demonstrates character-level language modelling with a PyTorch LSTM. It learns character patterns from a small educational corpus and generates a continuation from a user-provided starting phrase. A Streamlit interface makes the model easy to try in a browser.
 
-**Important scope:** This project generates ordinary digital text. It does not create handwriting images, imitate a person's handwriting, or reproduce pen strokes. Those tasks require a different dataset and model.
+> **Important limitation:** This is an educational demonstration, not a production language model. It may generate repetitive, incomplete, or grammatically incorrect text. Generated text should not be treated as verified information.
 
-## 2. Main features
-- Character-level text preprocessing and vocabulary creation.
-- LSTM model with an embedding layer and dropout.
-- Overlapping sequence creation for training examples.
-- Training and validation datasets.
-- Early stopping and best-model checkpointing.
-- Text generation with temperature and optional top-k sampling.
-- Command-line generation and a simple Streamlit browser interface.
-- Saved model, vocabulary, and training metrics.
+## Project structure
 
-## 3. Folder structure
 ```text
 Character_Level_Text_Generation_Submission/
 ├── app.py
@@ -26,86 +17,68 @@ Character_Level_Text_Generation_Submission/
 ├── README.md
 ├── PROJECT_REPORT.md
 └── outputs/
-    └── .gitkeep
+    ├── text_generator.pt
+    ├── vocabulary.json
+    └── training_metrics.json
 ```
-After training, the `outputs/` folder will contain the trained Keras model, vocabulary, best checkpoint, and training metrics.
 
-## 4. Requirements
-- Python 3.10 or 3.11 recommended.
-- TensorFlow 2.13 or later.
-- NumPy.
-- Streamlit (for the browser interface).
+## Requirements
+- Python 3.10 or newer
+- PyTorch 2.0 or newer
+- Streamlit 1.30 or newer
+- NumPy 1.24 or newer
 
-## 5. Installation
-Open a terminal in this project folder and run:
+Install dependencies:
 
 ```bash
-python -m venv .venv
+python -m pip install -r requirements.txt
 ```
 
-Activate the environment:
+## Run the project
 
-**Windows**
-```bash
-.venv\Scripts\activate
-```
+### 1. Train the model
 
-**macOS/Linux**
-```bash
-source .venv/bin/activate
-```
-
-Install packages:
-```bash
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-## 6. Train the model
 ```bash
 python train.py
 ```
-The script reads `training_text.txt`, creates character sequences, trains the LSTM, evaluates validation loss, and saves the model and vocabulary in `outputs/`.
 
-## 7. Generate text from the terminal
-Run training once before generation:
+Training reads `training_text.txt`, creates a character vocabulary, trains the LSTM, applies early stopping, and saves the best validation checkpoint and metrics under `outputs/`.
+
+### 2. Generate text in the terminal
+
 ```bash
-python generate.py --seed "machine learning" --length 300 --temperature 0.8
+python generate.py --seed "machine learning" --length 200 --temperature 0.8 --top-k 5
 ```
 
-Optional top-k sampling:
-```bash
-python generate.py --seed "artificial intelligence" --length 250 --temperature 0.7 --top-k 5
-```
+Arguments:
+- `--seed`: starting phrase (default: `machine learning`)
+- `--length`: number of new characters (1 to 2000)
+- `--temperature`: sampling temperature (0.1 to 2.0)
+- `--top-k`: sample from the top k likely characters; use 0 for all characters
 
-## 8. Open the browser application
+The prompt is normalized to lowercase. If it contains a character outside the training vocabulary, the program explains which character is unsupported.
+
+### 3. Run the web application
+
 ```bash
 streamlit run app.py
 ```
-Enter a starting phrase, select the output length and creativity, and click **Generate text**. You can download the generated result as a text file.
 
-## 9. How the model works
-1. The input corpus is converted to lowercase.
-2. Every unique character is assigned a numeric ID.
-3. The text is divided into overlapping sequences.
-4. The input sequence is used to predict the next character at every position.
-5. The embedding layer converts character IDs into vectors.
-6. The LSTM learns relationships in the sequence.
-7. The dense layer produces scores for the next character.
-8. Sampling selects a character and appends it to the generated text.
+Open the local URL shown by Streamlit, enter a starting phrase, choose generation settings, and click **Generate text**. The generated text can be downloaded from the page.
 
-## 10. Evaluation
-The training script records training loss, validation loss, and character-level accuracy in `outputs/training_metrics.json`. It also uses early stopping and saves the best validation checkpoint.
+## Model improvements included
+- Expanded the educational training corpus to approximately 25,500 characters across computing, AI, education, science, environment, and general topics.
+- Reduced model capacity to an embedding size of 24 and an LSTM hidden size of 48. The final run used 70 epochs and a learning rate of 0.002.
+- Added dropout (0.25) and AdamW weight decay (0.0001) to help regularize training.
+- Added gradient clipping and a learning-rate scheduler.
+- Added early stopping and saved the checkpoint with the lowest validation loss.
+- Recorded per-epoch training and validation metrics, the best epoch, and hyperparameters.
+- Improved input validation and error handling in the generation script and Streamlit app.
 
-Do not report numerical results until you have run `python train.py` on your computer. The final metrics depend on the installed TensorFlow version and the corpus used.
+## Evaluation
+The packaged training run used a sequential 90/10 training-validation split and trained for 70 epochs. The measured values are recorded in `outputs/training_metrics.json`. The final run recorded a validation loss of approximately 1.7913 and validation character accuracy of approximately 46.09% (training character accuracy: approximately 46.17%). Character accuracy measures next-character prediction; it does not directly measure sentence meaning or factual correctness. Generated samples can still be imperfect or incoherent, so always inspect outputs as well as metrics.
 
-## 11. Limitations and future improvements
-- The included corpus is a small educational sample, so generated text may be repetitive or grammatically incorrect.
-- A larger, legally usable and diverse text corpus can improve generation quality.
-- Character-level models learn spelling patterns but do not necessarily understand meaning.
-- Future work can compare LSTM with GRU or Transformer models and evaluate results on a larger held-out corpus.
-
-## 12. Troubleshooting
-- **Model not found:** Run `python train.py` before `python generate.py` or `streamlit run app.py`.
-- **Seed has unknown characters:** Use characters that occur in `training_text.txt`, or add those characters to the corpus and retrain.
-- **TensorFlow installation issue:** Use a supported Python version (recommended Python 3.10/3.11) and follow the TensorFlow installation guide for your operating system.
+## Troubleshooting
+- If `outputs/text_generator.pt` or `outputs/vocabulary.json` is missing, run `python train.py`.
+- If a prompt contains unsupported characters, use lowercase characters and punctuation found in `training_text.txt`.
+- If package installation fails, use a supported Python version and install PyTorch using the official instructions for your operating system.
